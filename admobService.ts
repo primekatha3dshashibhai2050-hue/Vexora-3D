@@ -1,180 +1,84 @@
-// ============================================================================
-// AdMob Unit IDs (Replace test IDs with production Android AdMob IDs for APK)
-// ============================================================================
-export const BANNER_AD_UNIT_ID = 'ca-app-pub-3940256099942544/6300978111';
-export const INTERSTITIAL_AD_UNIT_ID = 'ca-app-pub-3940256099942544/1033173712';
-export const REWARDED_AD_UNIT_ID = 'ca-app-pub-3940256099942544/5224354917';
+import {
+  AdMob,
+  BannerAdOptions,
+  BannerAdSize,
+  BannerAdPosition,
+  AdOptions,
+  RewardAdOptions,
+} from '@capacitor-community/admob';
+import { Capacitor } from '@capacitor/core';
 
-export type RewardAdReason = 'hints' | 'heart';
-
-type BannerListener = (visible: boolean) => void;
-type InterstitialListener = (visible: boolean) => void;
-type RewardedListener = (state: {
-  visible: boolean;
-  reason: RewardAdReason;
-}) => void;
-
-interface NativeAdMobPlugin {
-  initialize?: (options?: Record<string, unknown>) => Promise<void>;
-  showBanner?: (options?: Record<string, unknown>) => Promise<void>;
-  hideBanner?: () => Promise<void>;
-  prepareInterstitial?: (options?: Record<string, unknown>) => Promise<void>;
-  showInterstitial?: () => Promise<void>;
-  prepareRewardVideoAd?: (options?: Record<string, unknown>) => Promise<void>;
-  showRewardVideoAd?: () => Promise<{ type?: string; amount?: number } | void>;
-}
-
-function getNativeAdMob(): NativeAdMobPlugin | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as {
-    AdMob?: NativeAdMobPlugin;
-    Capacitor?: { Plugins?: { AdMob?: NativeAdMobPlugin } };
-    admob?: NativeAdMobPlugin;
-  };
-  return win.AdMob ?? win.Capacitor?.Plugins?.AdMob ?? win.admob ?? null;
-}
+// यहाँ अपने Vexora 3D के असली ADMOB AD UNIT IDs डालें
+const ADMOB_IDS = {
+  BANNER: 'ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX',       // अपना Banner ID डालें
+  INTERSTITIAL: 'ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX', // अपना Interstitial ID डालें
+  REWARDED: 'ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX',     // अपना Rewarded ID डालें
+};
 
 class AdMobService {
+  private isNative = Capacitor.isNativePlatform();
   private initialized = false;
-  private bannerVisible = false;
 
-  private bannerListeners = new Set<BannerListener>();
-  private interstitialListeners = new Set<InterstitialListener>();
-  private rewardedListeners = new Set<RewardedListener>();
-
-  private interstitialResolver: (() => void) | null = null;
-  private rewardedResolver: ((granted: boolean) => void) | null = null;
-
-  public async initialize(): Promise<void> {
-    if (this.initialized) return;
-    this.initialized = true;
-
-    const native = getNativeAdMob();
-    if (native?.initialize) {
-      try {
-        await native.initialize({ requestTrackingAuthorization: true });
-      } catch {
-        // Browser preview fallback remains active
-      }
+  async initialize(): Promise<void> {
+    if (!this.isNative || this.initialized) return;
+    try {
+      await AdMob.initialize({ initializeForTesting: false });
+      this.initialized = true;
+    } catch (e) {
+      console.error('AdMob init error:', e);
     }
   }
 
-  // --------------------------------------------------------------------------
-  // 1. PERSISTENT BOTTOM BANNER AD
-  // --------------------------------------------------------------------------
-  public async showBanner(): Promise<void> {
+  async showBanner(): Promise<void> {
+    if (!this.isNative) return;
     await this.initialize();
-    this.bannerVisible = true;
-    this.bannerListeners.forEach((cb) => cb(true));
-
-    const native = getNativeAdMob();
-    if (native?.showBanner) {
-      try {
-        await native.showBanner({
-          adId: BANNER_AD_UNIT_ID,
-          adSize: 'BANNER',
-          position: 'BOTTOM_CENTER',
-          margin: 0,
-        });
-      } catch {
-        // Browser preview fallback remains visible
-      }
+    const options: BannerAdOptions = {
+      adId: ADMOB_IDS.BANNER,
+      adSize: BannerAdSize.BANNER,
+      position: BannerAdPosition.BOTTOM_CENTER,
+      margin: 0,
+      isTesting: false,
+    };
+    try {
+      await AdMob.showBanner(options);
+    } catch (e) {
+      console.error('Banner error:', e);
     }
   }
 
-  public isBannerVisible(): boolean {
-    return this.bannerVisible;
-  }
-
-  public subscribeBanner(cb: BannerListener): () => void {
-    this.bannerListeners.add(cb);
-    cb(this.bannerVisible);
-    return () => {
-      this.bannerListeners.delete(cb);
-    };
-  }
-
-  // --------------------------------------------------------------------------
-  // 2. EVERY-2-LEVELS INTERSTITIAL AD
-  // --------------------------------------------------------------------------
-  public subscribeInterstitial(cb: InterstitialListener): () => void {
-    this.interstitialListeners.add(cb);
-    return () => {
-      this.interstitialListeners.delete(cb);
-    };
-  }
-
-  public async showInterstitial(): Promise<void> {
+  async showInterstitial(): Promise<void> {
+    if (!this.isNative) {
+      return new Promise((resolve) => setTimeout(resolve, 1500));
+    }
     await this.initialize();
-
-    const native = getNativeAdMob();
-    if (native?.showInterstitial) {
-      try {
-        if (native.prepareInterstitial) {
-          await native.prepareInterstitial({ adId: INTERSTITIAL_AD_UNIT_ID });
-        }
-        await native.showInterstitial();
-        return;
-      } catch {
-        // Fall through to premium web preview
-      }
-    }
-
-    return new Promise<void>((resolve) => {
-      this.interstitialResolver = resolve;
-      this.interstitialListeners.forEach((cb) => cb(true));
-    });
-  }
-
-  public dismissInterstitial(): void {
-    this.interstitialListeners.forEach((cb) => cb(false));
-    if (this.interstitialResolver) {
-      const resolve = this.interstitialResolver;
-      this.interstitialResolver = null;
-      resolve();
-    }
-  }
-
-  // --------------------------------------------------------------------------
-  // 3. REWARDED VIDEO AD (+2 Hints / +1 Extra Heart)
-  // --------------------------------------------------------------------------
-  public subscribeRewarded(cb: RewardedListener): () => void {
-    this.rewardedListeners.add(cb);
-    return () => {
-      this.rewardedListeners.delete(cb);
+    const options: AdOptions = {
+      adId: ADMOB_IDS.INTERSTITIAL,
+      isTesting: false,
     };
-  }
-
-  public async showRewardedAd(reason: RewardAdReason): Promise<boolean> {
-    await this.initialize();
-
-    const native = getNativeAdMob();
-    if (native?.showRewardVideoAd) {
-      try {
-        if (native.prepareRewardVideoAd) {
-          await native.prepareRewardVideoAd({ adId: REWARDED_AD_UNIT_ID });
-        }
-        await native.showRewardVideoAd();
-        return true;
-      } catch {
-        // Fall through to premium web preview
-      }
+    try {
+      await AdMob.prepareInterstitial(options);
+      await AdMob.showInterstitial();
+    } catch (e) {
+      console.error('Interstitial error:', e);
     }
-
-    return new Promise<boolean>((resolve) => {
-      this.rewardedResolver = resolve;
-      this.rewardedListeners.forEach((cb) => cb({ visible: true, reason }));
-    });
   }
 
-  public completeRewardedAd(granted: boolean): void {
-    this.rewardedListeners.forEach((cb) =>
-      cb({ visible: false, reason: 'hints' })
-    );
-    if (this.rewardedResolver) {
-      const resolve = this.rewardedResolver;
-      this.rewardedResolver = null;
-      resolve(granted);
+  async showRewardedAd(): Promise<boolean> {
+    if (!this.isNative) {
+      return new Promise((resolve) => setTimeout(() => resolve(true), 2000));
+    }
+    await this.initialize();
+    const options: RewardAdOptions = {
+      adId: ADMOB_IDS.REWARDED,
+      isTesting: false,
+    };
+    try {
+      await AdMob.prepareRewardVideoAd(options);
+      const reward = await AdMob.showRewardVideoAd();
+      return Boolean(reward);
+    } catch (e) {
+      console.error('Rewarded ad error:', e);
+      return false;
     }
   }
 }
