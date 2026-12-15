@@ -24,14 +24,19 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Organize src folder automatically
+      - name: Organize project folders automatically
         run: |
-          mkdir -p src
+          mkdir -p src/components src/services src/utils src/types
           for f in *.tsx *.ts *.css; do
             if [ -f "$f" ] && [ "$f" != "vite.config.ts" ] && [ "$f" != "capacitor.config.ts" ]; then
               cp "$f" src/
+              cp "$f" src/components/
+              cp "$f" src/services/
+              cp "$f" src/utils/
+              cp "$f" src/types/
             fi
           done
+          cp game.ts src/types.ts 2>/dev/null || true
 
       - name: Install dependencies & Capacitor AdMob
         run: |
