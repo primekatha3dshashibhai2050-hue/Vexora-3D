@@ -1,4 +1,4 @@
-name: Build Vexora 3D (APK, AAB & Release JKS)
+name: Build Vexora 3D (Crash-Free APK, AAB & JKS)
 
 on:
   push:
@@ -24,19 +24,21 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Organize project folders automatically
+      - name: Organize project folders cleanly
         run: |
-          mkdir -p src/components src/services src/utils src/types
-          for f in *.tsx *.ts *.css; do
-            if [ -f "$f" ] && [ "$f" != "vite.config.ts" ] && [ "$f" != "capacitor.config.ts" ]; then
-              cp "$f" src/
-              cp "$f" src/components/
-              cp "$f" src/services/
-              cp "$f" src/utils/
-              cp "$f" src/types/
-            fi
-          done
-          cp game.ts src/types.ts 2>/dev/null || true
+          if [ ! -d "src" ]; then
+            mkdir -p src/components src/services src/utils src/types
+            for f in *.tsx *.ts *.css; do
+              if [ -f "$f" ] && [ "$f" != "vite.config.ts" ] && [ "$f" != "capacitor.config.ts" ]; then
+                cp "$f" src/
+                cp "$f" src/components/
+                cp "$f" src/services/
+                cp "$f" src/utils/
+                cp "$f" src/types/
+              fi
+            done
+            cp game.ts src/types.ts 2>/dev/null || true
+          fi
 
       - name: Install dependencies & Capacitor AdMob
         run: |
@@ -46,7 +48,7 @@ jobs:
       - name: Build web app
         run: npm run build
 
-      - name: Create JSON Config, Add Android & Generate App Icon
+      - name: Configure Capacitor & Add Android
         run: |
           rm -f capacitor.config.ts
           cat << 'EOF' > capacitor.config.json
@@ -54,34 +56,47 @@ jobs:
             "appId": "com.shashi.vexora3d",
             "appName": "Vexora 3D: Neon Arrow Escape",
             "webDir": "dist",
+            "bundledWebRuntime": false,
             "server": {
               "androidScheme": "https"
             }
           }
           EOF
-          npx cap add android || true
+          rm -rf android
+          npx cap add android
           mkdir -p assets
-          cp 1797217478630_8ca8484e.png assets/icon-only.png
-          cp 1797217478630_8ca8484e.png assets/icon-foreground.png
-          cp 1797217478630_8ca8484e.png assets/icon-background.png
-          npx capacitor-assets generate --android --iconBackgroundColor '#000000' || true
+          if [ -f "1797217478630_8ca8484e.png" ]; then
+            cp 1797217478630_8ca8484e.png assets/icon-only.png
+            cp 1797217478630_8ca8484e.png assets/icon-foreground.png
+            cp 1797217478630_8ca8484e.png assets/icon-background.png
+            npx capacitor-assets generate --android --iconBackgroundColor '#000000' || true
+          fi
+          npx cap copy android
           npx cap sync android
 
-      - name: Auto Increment Version Code for Updates
+      - name: Auto Increment Version Code
         run: |
           BUILD_GRADLE="android/app/build.gradle"
-          NEW_CODE=$((10 + ${{ github.run_number }}))
+          NEW_CODE=$((20 + ${{ github.run_number }}))
           NEW_NAME="1.0.${{ github.run_number }}"
           sed -i "s/versionCode 1/versionCode ${NEW_CODE}/" $BUILD_GRADLE
           sed -i "s/versionName \"1.0\"/versionName \"${NEW_NAME}\"/" $BUILD_GRADLE
 
-      - name: Add AdMob App ID to AndroidManifest.xml
+      - name: Safely Inject AdMob App ID & Internet Permission
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          ADMOB_APP_ID="ca-app-pub-2211373578268856~5269638859"
-          sed -i "s|</application>|    <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"${ADMOB_APP_ID}\"/>\n    </application>|" $MANIFEST
+          python3 -c '
+          path = "android/app/src/main/AndroidManifest.xml"
+          with open(path, "r") as f:
+              content = f.read()
+          if "android.permission.INTERNET" not in content:
+              content = content.replace("<application", "<uses-permission android:name=\"android.permission.INTERNET\" />\n    <uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />\n    <application", 1)
+          meta = "        <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"ca-app-pub-2211373578268856~5269638859\"/>\n    </application>"
+          content = content.replace("</application>", meta, 1)
+          with open(path, "w") as f:
+              f.write(content)
+          '
 
-      - name: Prepare Permanent Release JKS & Build Signed APK + AAB
+      - name: Build & Sign APK and AAB
         run: |
           if [ -f "release.jks" ]; then
             cp release.jks android/release.jks
