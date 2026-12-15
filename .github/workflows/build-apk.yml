@@ -24,6 +24,15 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Organize src folder automatically
+        run: |
+          mkdir -p src
+          for f in *.tsx *.ts *.css; do
+            if [ -f "$f" ] && [ "$f" != "vite.config.ts" ] && [ "$f" != "capacitor.config.ts" ]; then
+              cp "$f" src/
+            fi
+          done
+
       - name: Install dependencies & Capacitor AdMob
         run: |
           npm install --legacy-peer-deps
