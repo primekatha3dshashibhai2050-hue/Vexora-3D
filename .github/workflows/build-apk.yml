@@ -1,4 +1,4 @@
-name: Build Vexora 3D Android APK
+name: Build Vexora 3D (Amazon APK & Play Store AAB)
 
 on:
   push:
@@ -67,24 +67,40 @@ jobs:
           npx capacitor-assets generate --android --iconBackgroundColor '#000000' || true
           npx cap sync android
 
+      - name: Auto Increment Version Code for Updates
+        run: |
+          BUILD_GRADLE="android/app/build.gradle"
+          NEW_CODE=$((10 + ${{ github.run_number }}))
+          NEW_NAME="1.0.${{ github.run_number }}"
+          sed -i "s/versionCode 1/versionCode ${NEW_CODE}/" $BUILD_GRADLE
+          sed -i "s/versionName \"1.0\"/versionName \"${NEW_NAME}\"/" $BUILD_GRADLE
+
       - name: Add AdMob App ID to AndroidManifest.xml
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           ADMOB_APP_ID="ca-app-pub-2211373578268856~5269638859"
           sed -i "s|</application>|    <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"${ADMOB_APP_ID}\"/>\n    </application>|" $MANIFEST
 
-      - name: Build & Sign Release APK
+      - name: Build & Sign Both Amazon APK and Play Store AAB
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease bundleRelease
           keytool -genkey -v -keystore release.keystore -alias vexora -keyalg RSA -keysize 2048 -validity 10000 -storepass vexora123 -keypass vexora123 -dname "CN=Shashi Kumar, OU=Dev, O=Vexora, L=Gaya, ST=Bihar, C=IN"
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | tail -n 1)
           $BUILD_TOOLS/zipalign -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/Vexora-3D-signed.apk
           $BUILD_TOOLS/apksigner sign --ks release.keystore --ks-pass pass:vexora123 --key-pass pass:vexora123 app/build/outputs/apk/release/Vexora-3D-signed.apk
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 -keystore release.keystore -storepass vexora123 -keypass vexora123 app/build/outputs/bundle/release/app-release.aab vexora
+          cp app/build/outputs/bundle/release/app-release.aab app/build/outputs/bundle/release/Vexora-3D-PlayStore.aab
 
-      - name: Upload APK
+      - name: Upload Amazon APK
         uses: actions/upload-artifact@v4
         with:
-          name: Vexora-3D-Release-APK
+          name: Vexora-3D-Amazon-APK
           path: android/app/build/outputs/apk/release/Vexora-3D-signed.apk
+
+      - name: Upload Play Store AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vexora-3D-PlayStore-AAB
+          path: android/app/build/outputs/bundle/release/Vexora-3D-PlayStore.aab
