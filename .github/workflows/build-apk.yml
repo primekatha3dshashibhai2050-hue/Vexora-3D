@@ -1,4 +1,4 @@
-name: Build Vexora 3D Final (APK, AAB & JKS)
+name: Build Vexora 3D Final (Debug White Screen + APK, AAB & JKS)
 
 on:
   push:
@@ -63,11 +63,32 @@ jobs:
           npm install --legacy-peer-deps
           npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor-community/admob @capacitor/assets --legacy-peer-deps
 
-      - name: Build web app & Ensure relative asset paths
+      - name: Build web app & Inject On-Screen Error Catcher
         run: |
           npm run build
-          sed -i 's|src="/assets/|src="./assets/|g' dist/index.html
-          sed -i 's|href="/assets/|href="./assets/|g' dist/index.html
+          python3 -c '
+          with open("dist/index.html", "r") as f:
+              html = f.read()
+          html = html.replace("src=\"/assets/", "src=\"./assets/").replace("href=\"/assets/", "href=\"./assets/")
+          err_script = """<script>
+          window.onerror = function(msg, url, line, col, err) {
+            document.body.style.background = "#111";
+            document.body.style.color = "#ff5555";
+            document.body.style.padding = "20px";
+            document.body.style.fontFamily = "monospace";
+            document.body.innerHTML += "<h3>JS Error:</h3><p>" + msg + "</p><p>Line: " + line + "</p><pre>" + (err && err.stack ? err.stack : "") + "</pre>";
+          };
+          window.addEventListener("unhandledrejection", function(e) {
+            document.body.style.background = "#111";
+            document.body.style.color = "#ffaa00";
+            document.body.style.padding = "20px";
+            document.body.innerHTML += "<h3>Promise Error:</h3><p>" + e.reason + "</p>";
+          });
+          </script>"""
+          html = html.replace("<head>", "<head>\n" + err_script, 1)
+          with open("dist/index.html", "w") as f:
+              f.write(html)
+          '
 
       - name: Configure Capacitor & Add Android
         run: |
@@ -98,7 +119,7 @@ jobs:
       - name: Add Maven Mirror & Auto Increment Version Code
         run: |
           BUILD_GRADLE="android/app/build.gradle"
-          NEW_CODE=$((40 + ${{ github.run_number }}))
+          NEW_CODE=$((50 + ${{ github.run_number }}))
           NEW_NAME="1.0.${{ github.run_number }}"
           sed -i "s/versionCode 1/versionCode ${NEW_CODE}/" $BUILD_GRADLE
           sed -i "s/versionName \"1.0\"/versionName \"${NEW_NAME}\"/" $BUILD_GRADLE
