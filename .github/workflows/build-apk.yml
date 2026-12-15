@@ -1,4 +1,4 @@
-name: Build Vexora 3D (Amazon APK & Play Store AAB)
+name: Build Vexora 3D (APK, AAB & Release JKS)
 
 on:
   push:
@@ -81,16 +81,20 @@ jobs:
           ADMOB_APP_ID="ca-app-pub-2211373578268856~5269638859"
           sed -i "s|</application>|    <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"${ADMOB_APP_ID}\"/>\n    </application>|" $MANIFEST
 
-      - name: Build & Sign Both Amazon APK and Play Store AAB
+      - name: Prepare Permanent Release JKS & Build Signed APK + AAB
         run: |
+          if [ -f "release.jks" ]; then
+            cp release.jks android/release.jks
+          else
+            keytool -genkey -v -keystore android/release.jks -alias vexora -keyalg RSA -keysize 2048 -validity 10000 -storepass vexora123 -keypass vexora123 -dname "CN=Shashi Kumar, OU=Dev, O=Vexora, L=Gaya, ST=Bihar, C=IN"
+          fi
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease bundleRelease
-          keytool -genkey -v -keystore release.keystore -alias vexora -keyalg RSA -keysize 2048 -validity 10000 -storepass vexora123 -keypass vexora123 -dname "CN=Shashi Kumar, OU=Dev, O=Vexora, L=Gaya, ST=Bihar, C=IN"
           BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | tail -n 1)
           $BUILD_TOOLS/zipalign -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/Vexora-3D-signed.apk
-          $BUILD_TOOLS/apksigner sign --ks release.keystore --ks-pass pass:vexora123 --key-pass pass:vexora123 app/build/outputs/apk/release/Vexora-3D-signed.apk
-          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 -keystore release.keystore -storepass vexora123 -keypass vexora123 app/build/outputs/bundle/release/app-release.aab vexora
+          $BUILD_TOOLS/apksigner sign --ks release.jks --ks-pass pass:vexora123 --key-pass pass:vexora123 app/build/outputs/apk/release/Vexora-3D-signed.apk
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 -keystore release.jks -storepass vexora123 -keypass vexora123 app/build/outputs/bundle/release/app-release.aab vexora
           cp app/build/outputs/bundle/release/app-release.aab app/build/outputs/bundle/release/Vexora-3D-PlayStore.aab
 
       - name: Upload Amazon APK
@@ -104,3 +108,9 @@ jobs:
         with:
           name: Vexora-3D-PlayStore-AAB
           path: android/app/build/outputs/bundle/release/Vexora-3D-PlayStore.aab
+
+      - name: Upload Release JKS Key
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vexora-3D-Release-JKS
+          path: android/release.jks
