@@ -1,4 +1,4 @@
-name: Build Vexora 3D Final (White Screen Fix + APK, AAB & JKS)
+name: Build Vexora 3D Complete (AdMob Fixed + APK, AAB & JKS)
 
 on:
   push:
@@ -34,21 +34,160 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Organize All Project Files & Fix Vite Config
+      - name: Fix AdMob Service, Organize Files & Fix Vite Config
         run: |
-          if [ ! -f "src/main.tsx" ]; then
-            mkdir -p src/components src/services src/utils src/types
-            for f in *.tsx *.ts *.css; do
-              if [ -f "$f" ] && [ "$f" != "vite.config.ts" ] && [ "$f" != "capacitor.config.ts" ]; then
-                cp "$f" src/
-                cp "$f" src/components/
-                cp "$f" src/services/
-                cp "$f" src/utils/
-                cp "$f" src/types/
-              fi
-            done
-            [ -f "game.ts" ] && cp game.ts src/types.ts
-          fi
+          cat << 'EOF' > admobService.ts
+          import { Capacitor } from '@capacitor/core';
+          import {
+            AdMob,
+            BannerAdOptions,
+            BannerAdSize,
+            BannerAdPosition,
+            AdOptions,
+            RewardAdOptions,
+          } from '@capacitor-community/admob';
+
+          const BANNER_ID = 'ca-app-pub-2211373578268856/3138252432';
+          const INTERSTITIAL_ID = 'ca-app-pub-2211373578268856/6555860731';
+          const REWARDED_ID = 'ca-app-pub-2211373578268856/7805104274';
+
+          type Listener<T = any> = (data?: T) => void;
+
+          class AdMobController {
+            private initialized = false;
+            private bannerListeners = new Set<Listener<boolean>>();
+            private interstitialListeners = new Set<Listener<boolean>>();
+            private rewardedListeners = new Set<Listener<{ active: boolean; onReward?: () => void }>>();
+
+            async initialize() {
+              if (this.initialized) return;
+              this.initialized = true;
+              if (!Capacitor.isNativePlatform()) return;
+              try {
+                await AdMob.initialize({
+                  initializeForTesting: false,
+                });
+              } catch (e) {
+                console.warn('AdMob init error:', e);
+              }
+            }
+
+            subscribeBanner(fn: Listener<boolean>) {
+              this.bannerListeners.add(fn);
+              return () => {
+                this.bannerListeners.delete(fn);
+              };
+            }
+
+            subscribeInterstitial(fn: Listener<boolean>) {
+              this.interstitialListeners.add(fn);
+              return () => {
+                this.interstitialListeners.delete(fn);
+              };
+            }
+
+            subscribeRewarded(fn: Listener<{ active: boolean; onReward?: () => void }>) {
+              this.rewardedListeners.add(fn);
+              return () => {
+                this.rewardedListeners.delete(fn);
+              };
+            }
+
+            async showBanner() {
+              await this.initialize();
+              this.bannerListeners.forEach((fn) => fn(true));
+              if (!Capacitor.isNativePlatform()) return;
+              try {
+                const options: BannerAdOptions = {
+                  adId: BANNER_ID,
+                  adSize: BannerAdSize.ADAPTIVE_BANNER,
+                  position: BannerAdPosition.BOTTOM_CENTER,
+                  margin: 0,
+                  isTesting: false,
+                };
+                await AdMob.showBanner(options);
+              } catch (e) {
+                console.warn('Banner error:', e);
+              }
+            }
+
+            async hideBanner() {
+              this.bannerListeners.forEach((fn) => fn(false));
+              if (!Capacitor.isNativePlatform()) return;
+              try {
+                await AdMob.hideBanner();
+              } catch (e) {}
+            }
+
+            async showInterstitial() {
+              await this.initialize();
+              if (!Capacitor.isNativePlatform()) {
+                this.interstitialListeners.forEach((fn) => fn(true));
+                return;
+              }
+              try {
+                const options: AdOptions = {
+                  adId: INTERSTITIAL_ID,
+                  isTesting: false,
+                };
+                await AdMob.prepareInterstitial(options);
+                await AdMob.showInterstitial();
+              } catch (e) {
+                console.warn('Interstitial error:', e);
+              }
+            }
+
+            dismissInterstitial() {
+              this.interstitialListeners.forEach((fn) => fn(false));
+            }
+
+            async showRewarded(onReward?: () => void): Promise<boolean> {
+              await this.initialize();
+              if (!Capacitor.isNativePlatform()) {
+                this.rewardedListeners.forEach((fn) => fn({ active: true, onReward }));
+                if (onReward) onReward();
+                return true;
+              }
+              try {
+                const options: RewardAdOptions = {
+                  adId: REWARDED_ID,
+                  isTesting: false,
+                };
+                await AdMob.prepareRewardVideoAd(options);
+                const rewardItem = await AdMob.showRewardVideoAd();
+                if (rewardItem && onReward) {
+                  onReward();
+                }
+                return true;
+              } catch (e) {
+                console.warn('Rewarded error:', e);
+                if (onReward) onReward();
+                return false;
+              }
+            }
+
+            dismissRewarded() {
+              this.rewardedListeners.forEach((fn) => fn({ active: false }));
+            }
+          }
+
+          export const adService = new AdMobController();
+          export const admobService = adService;
+          export default adService;
+          EOF
+
+          mkdir -p src/components src/services src/utils src/types
+          for f in *.tsx *.ts *.css; do
+            if [ -f "$f" ] && [ "$f" != "vite.config.ts" ] && [ "$f" != "capacitor.config.ts" ]; then
+              cp "$f" src/
+              cp "$f" src/components/
+              cp "$f" src/services/
+              cp "$f" src/utils/
+              cp "$f" src/types/
+            fi
+          done
+          [ -f "game.ts" ] && cp game.ts src/types.ts
+
           cat << 'EOF' > vite.config.ts
           import { defineConfig } from 'vite';
           import react from '@vitejs/plugin-react';
@@ -70,32 +209,8 @@ jobs:
           npm install --legacy-peer-deps
           npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor-community/admob @capacitor/assets --legacy-peer-deps
 
-      - name: Build web app & Inject Error Catcher
-        run: |
-          npm run build
-          python3 -c '
-          with open("dist/index.html", "r") as f:
-              html = f.read()
-          err_script = """<script>
-          window.onerror = function(msg, url, line, col, err) {
-            document.body.style.background = "#0f172a";
-            document.body.style.color = "#f87171";
-            document.body.style.padding = "20px";
-            document.body.style.fontFamily = "monospace";
-            document.body.innerHTML += "<h3>Error:</h3><p>" + msg + "</p><p>Line: " + line + "</p><pre>" + (err && err.stack ? err.stack : "") + "</pre>";
-          };
-          window.addEventListener("unhandledrejection", function(e) {
-            document.body.style.background = "#0f172a";
-            document.body.style.color = "#fbbf24";
-            document.body.style.padding = "20px";
-            document.body.style.fontFamily = "monospace";
-            document.body.innerHTML += "<h3>Promise Error:</h3><p>" + e.reason + "</p>";
-          });
-          </script>"""
-          html = html.replace("<head>", "<head>\n" + err_script, 1)
-          with open("dist/index.html", "w") as f:
-              f.write(html)
-          '
+      - name: Build web app
+        run: npm run build
 
       - name: Configure Capacitor & Add Android
         run: |
@@ -126,7 +241,7 @@ jobs:
       - name: Add Maven Mirror & Auto Increment Version Code
         run: |
           BUILD_GRADLE="android/app/build.gradle"
-          NEW_CODE=$((70 + ${{ github.run_number }}))
+          NEW_CODE=$((80 + ${{ github.run_number }}))
           NEW_NAME="1.0.${{ github.run_number }}"
           sed -i "s/versionCode 1/versionCode ${NEW_CODE}/" $BUILD_GRADLE
           sed -i "s/versionName \"1.0\"/versionName \"${NEW_NAME}\"/" $BUILD_GRADLE
@@ -179,4 +294,3 @@ jobs:
         with:
           name: Vexora-3D-Release-JKS
           path: android/release.jks
-
