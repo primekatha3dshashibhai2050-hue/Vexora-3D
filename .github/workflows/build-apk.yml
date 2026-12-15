@@ -46,8 +46,19 @@ jobs:
       - name: Build web app
         run: npm run build
 
-      - name: Add Android & Generate App Icon
+      - name: Create JSON Config, Add Android & Generate App Icon
         run: |
+          rm -f capacitor.config.ts
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.shashi.vexora3d",
+            "appName": "Vexora 3D: Neon Arrow Escape",
+            "webDir": "dist",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
           npx cap add android || true
           mkdir -p assets
           cp 1797217478630_8ca8484e.png assets/icon-only.png
