@@ -18,11 +18,11 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Organize project folders automatically
         run: |
@@ -72,14 +72,18 @@ jobs:
           ADMOB_APP_ID="ca-app-pub-2211373578268856~5269638859"
           sed -i "s|</application>|    <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"${ADMOB_APP_ID}\"/>\n    </application>|" $MANIFEST
 
-      - name: Build Signed Release APK
+      - name: Build & Sign Release APK
         run: |
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
+          keytool -genkey -v -keystore release.keystore -alias vexora -keyalg RSA -keysize 2048 -validity 10000 -storepass vexora123 -keypass vexora123 -dname "CN=Shashi Kumar, OU=Dev, O=Vexora, L=Gaya, ST=Bihar, C=IN"
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | tail -n 1)
+          $BUILD_TOOLS/zipalign -v 4 app/build/outputs/apk/release/app-release-unsigned.apk app/build/outputs/apk/release/Vexora-3D-signed.apk
+          $BUILD_TOOLS/apksigner sign --ks release.keystore --ks-pass pass:vexora123 --key-pass pass:vexora123 app/build/outputs/apk/release/Vexora-3D-signed.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Vexora-3D-Release-APK
-          path: android/app/build/outputs/apk/release/*.apk
+          path: android/app/build/outputs/apk/release/Vexora-3D-signed.apk
