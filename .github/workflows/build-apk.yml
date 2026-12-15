@@ -1,4 +1,4 @@
-name: Build Vexora 3D (White Screen Fix + APK, AAB & JKS)
+name: Build Vexora 3D Final (APK, AAB & JKS)
 
 on:
   push:
@@ -98,7 +98,7 @@ jobs:
       - name: Add Maven Mirror & Auto Increment Version Code
         run: |
           BUILD_GRADLE="android/app/build.gradle"
-          NEW_CODE=$((30 + ${{ github.run_number }}))
+          NEW_CODE=$((40 + ${{ github.run_number }}))
           NEW_NAME="1.0.${{ github.run_number }}"
           sed -i "s/versionCode 1/versionCode ${NEW_CODE}/" $BUILD_GRADLE
           sed -i "s/versionName \"1.0\"/versionName \"${NEW_NAME}\"/" $BUILD_GRADLE
@@ -151,4 +151,3 @@ jobs:
         with:
           name: Vexora-3D-Release-JKS
           path: android/release.jks
-
