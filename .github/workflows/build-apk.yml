@@ -63,7 +63,8 @@ jobs:
           mkdir -p assets
           cp 1797217478630_8ca8484e.png assets/icon-only.png
           cp 1797217478630_8ca8484e.png assets/icon-foreground.png
-          npx capacitor-assets generate --android || true
+          cp 1797217478630_8ca8484e.png assets/icon-background.png
+          npx capacitor-assets generate --android --iconBackgroundColor '#000000' || true
           npx cap sync android
 
       - name: Add AdMob App ID to AndroidManifest.xml
