@@ -8,11 +8,10 @@ import {
 } from '@capacitor-community/admob';
 import { Capacitor } from '@capacitor/core';
 
-// यहाँ अपने Vexora 3D के असली ADMOB AD UNIT IDs डालें
 const ADMOB_IDS = {
-  BANNER: 'ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX',       // अपना Banner ID डालें
-  INTERSTITIAL: 'ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX', // अपना Interstitial ID डालें
-  REWARDED: 'ca-app-pub-XXXXXXXXXXXXXXXX/XXXXXXXXXX',     // अपना Rewarded ID डालें
+  BANNER: 'ca-app-pub-2211373578268856/7059865698',
+  INTERSTITIAL: 'ca-app-pub-2211373578268856/5611227668',
+  REWARDED: 'ca-app-pub-2211373578268856/5795573848',
 };
 
 class AdMobService {
