@@ -1,4 +1,4 @@
-name: Build Vexora 3D Final (Debug White Screen + APK, AAB & JKS)
+name: Build Vexora 3D Clean (APK, AAB & JKS)
 
 on:
   push:
@@ -34,54 +34,68 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Organize project folders & Fix Vite base path
+      - name: Map Files to Exact Folders & Fix Vite Config
         run: |
-          if [ ! -d "src" ]; then
+          if [ ! -f "src/main.tsx" ]; then
             mkdir -p src/components src/services src/utils src/types
-            for f in *.tsx *.ts *.css; do
-              if [ -f "$f" ] && [ "$f" != "vite.config.ts" ] && [ "$f" != "capacitor.config.ts" ]; then
-                cp "$f" src/
-                cp "$f" src/components/
-                cp "$f" src/services/
-                cp "$f" src/utils/
-                cp "$f" src/types/
-              fi
+            for f in main.tsx App.tsx index.css; do
+              [ -f "$f" ] && cp "$f" src/
             done
-            cp game.ts src/types.ts 2>/dev/null || true
+            for f in AdOverlays.tsx Board2DCanvas.tsx BrandLogo.tsx Cube3DCanvas.tsx GameModals.tsx HomeScreen.tsx LoadingScreen.tsx TopHud.tsx; do
+              [ -f "$f" ] && cp "$f" src/components/
+            done
+            for f in admobService.ts soundService.ts storageService.ts; do
+              [ -f "$f" ] && cp "$f" src/services/
+            done
+            for f in levelGenerator.ts puzzleLogic.ts; do
+              [ -f "$f" ] && cp "$f" src/utils/
+            done
+            if [ -f "game.ts" ]; then
+              cp game.ts src/types/game.ts
+              cp game.ts src/types.ts
+            fi
+            [ -f "types.ts" ] && cp types.ts src/types.ts
           fi
-          python3 -c '
-          with open("vite.config.ts", "r") as f:
-              c = f.read()
-          if "base:" not in c:
-              c = c.replace("defineConfig({", "defineConfig({\n  base: \"./\",", 1)
-          with open("vite.config.ts", "w") as f:
-              f.write(c)
-          '
+          cat << 'EOF' > vite.config.ts
+          import { defineConfig } from 'vite';
+          import react from '@vitejs/plugin-react';
+          import tailwindcss from '@tailwindcss/vite';
+
+          export default defineConfig({
+            base: './',
+            plugins: [react(), tailwindcss()],
+            build: {
+              target: 'es2020',
+              outDir: 'dist',
+              assetsDir: 'assets'
+            }
+          });
+          EOF
 
       - name: Install dependencies & Capacitor AdMob
         run: |
           npm install --legacy-peer-deps
           npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor-community/admob @capacitor/assets --legacy-peer-deps
 
-      - name: Build web app & Inject On-Screen Error Catcher
+      - name: Build web app & Inject Error Catcher
         run: |
           npm run build
           python3 -c '
           with open("dist/index.html", "r") as f:
               html = f.read()
-          html = html.replace("src=\"/assets/", "src=\"./assets/").replace("href=\"/assets/", "href=\"./assets/")
           err_script = """<script>
           window.onerror = function(msg, url, line, col, err) {
-            document.body.style.background = "#111";
-            document.body.style.color = "#ff5555";
+            document.body.style.background = "#0f172a";
+            document.body.style.color = "#f87171";
             document.body.style.padding = "20px";
             document.body.style.fontFamily = "monospace";
-            document.body.innerHTML += "<h3>JS Error:</h3><p>" + msg + "</p><p>Line: " + line + "</p><pre>" + (err && err.stack ? err.stack : "") + "</pre>";
+            document.body.innerHTML += "<h3>Error:</h3><p>" + msg + "</p><p>Line: " + line + "</p><pre>" + (err && err.stack ? err.stack : "") + "</pre>";
           };
           window.addEventListener("unhandledrejection", function(e) {
-            document.body.style.background = "#111";
-            document.body.style.color = "#ffaa00";
+            document.body.style.background = "#0f172a";
+            document.body.style.color = "#fbbf24";
             document.body.style.padding = "20px";
+            document.body.style.fontFamily = "monospace";
             document.body.innerHTML += "<h3>Promise Error:</h3><p>" + e.reason + "</p>";
           });
           </script>"""
@@ -119,7 +133,7 @@ jobs:
       - name: Add Maven Mirror & Auto Increment Version Code
         run: |
           BUILD_GRADLE="android/app/build.gradle"
-          NEW_CODE=$((50 + ${{ github.run_number }}))
+          NEW_CODE=$((60 + ${{ github.run_number }}))
           NEW_NAME="1.0.${{ github.run_number }}"
           sed -i "s/versionCode 1/versionCode ${NEW_CODE}/" $BUILD_GRADLE
           sed -i "s/versionName \"1.0\"/versionName \"${NEW_NAME}\"/" $BUILD_GRADLE
