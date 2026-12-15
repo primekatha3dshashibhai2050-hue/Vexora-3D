@@ -1,4 +1,4 @@
-name: Build Vexora 3D Clean (APK, AAB & JKS)
+name: Build Vexora 3D Final (White Screen Fix + APK, AAB & JKS)
 
 on:
   push:
@@ -34,27 +34,20 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Map Files to Exact Folders & Fix Vite Config
+      - name: Organize All Project Files & Fix Vite Config
         run: |
           if [ ! -f "src/main.tsx" ]; then
             mkdir -p src/components src/services src/utils src/types
-            for f in main.tsx App.tsx index.css; do
-              [ -f "$f" ] && cp "$f" src/
+            for f in *.tsx *.ts *.css; do
+              if [ -f "$f" ] && [ "$f" != "vite.config.ts" ] && [ "$f" != "capacitor.config.ts" ]; then
+                cp "$f" src/
+                cp "$f" src/components/
+                cp "$f" src/services/
+                cp "$f" src/utils/
+                cp "$f" src/types/
+              fi
             done
-            for f in AdOverlays.tsx Board2DCanvas.tsx BrandLogo.tsx Cube3DCanvas.tsx GameModals.tsx HomeScreen.tsx LoadingScreen.tsx TopHud.tsx; do
-              [ -f "$f" ] && cp "$f" src/components/
-            done
-            for f in admobService.ts soundService.ts storageService.ts; do
-              [ -f "$f" ] && cp "$f" src/services/
-            done
-            for f in levelGenerator.ts puzzleLogic.ts; do
-              [ -f "$f" ] && cp "$f" src/utils/
-            done
-            if [ -f "game.ts" ]; then
-              cp game.ts src/types/game.ts
-              cp game.ts src/types.ts
-            fi
-            [ -f "types.ts" ] && cp types.ts src/types.ts
+            [ -f "game.ts" ] && cp game.ts src/types.ts
           fi
           cat << 'EOF' > vite.config.ts
           import { defineConfig } from 'vite';
@@ -133,7 +126,7 @@ jobs:
       - name: Add Maven Mirror & Auto Increment Version Code
         run: |
           BUILD_GRADLE="android/app/build.gradle"
-          NEW_CODE=$((60 + ${{ github.run_number }}))
+          NEW_CODE=$((70 + ${{ github.run_number }}))
           NEW_NAME="1.0.${{ github.run_number }}"
           sed -i "s/versionCode 1/versionCode ${NEW_CODE}/" $BUILD_GRADLE
           sed -i "s/versionName \"1.0\"/versionName \"${NEW_NAME}\"/" $BUILD_GRADLE
@@ -186,3 +179,4 @@ jobs:
         with:
           name: Vexora-3D-Release-JKS
           path: android/release.jks
+
