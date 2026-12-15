@@ -44,7 +44,7 @@ jobs:
       - name: Add AdMob App ID to AndroidManifest.xml
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          ADMOB_APP_ID="ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX"
+          ADMOB_APP_ID="ca-app-pub-2211373578268856~5269638859"
           sed -i "s|</application>|    <meta-data android:name=\"com.google.android.gms.ads.APPLICATION_ID\" android:value=\"${ADMOB_APP_ID}\"/>\n    </application>|" $MANIFEST
 
       - name: Build Signed Release APK
