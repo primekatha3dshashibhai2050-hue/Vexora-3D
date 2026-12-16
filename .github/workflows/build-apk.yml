@@ -1,4 +1,4 @@
-name: Build Vexora 3D Complete (AdMob Fixed + APK, AAB & JKS)
+name: Build Vexora 3D (No White Flash + Preloaded Ads + APK/AAB/JKS)
 
 on:
   push:
@@ -34,7 +34,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
-      - name: Fix AdMob Service, Organize Files & Fix Vite Config
+      - name: Upgrade AdMob Preloader, Organize Files & Fix Vite Config
         run: |
           cat << 'EOF' > admobService.ts
           import { Capacitor } from '@capacitor/core';
@@ -45,6 +45,8 @@ jobs:
             BannerAdPosition,
             AdOptions,
             RewardAdOptions,
+            InterstitialAdPluginEvents,
+            RewardAdPluginEvents,
           } from '@capacitor-community/admob';
 
           const BANNER_ID = 'ca-app-pub-2211373578268856/3138252432';
@@ -55,6 +57,11 @@ jobs:
 
           class AdMobController {
             private initialized = false;
+            private interstitialReady = false;
+            private rewardedReady = false;
+            private loadingInterstitial = false;
+            private loadingRewarded = false;
+
             private bannerListeners = new Set<Listener<boolean>>();
             private interstitialListeners = new Set<Listener<boolean>>();
             private rewardedListeners = new Set<Listener<{ active: boolean; onReward?: () => void }>>();
@@ -67,8 +74,73 @@ jobs:
                 await AdMob.initialize({
                   initializeForTesting: false,
                 });
+
+                AdMob.addListener(InterstitialAdPluginEvents.Loaded, () => {
+                  this.interstitialReady = true;
+                  this.loadingInterstitial = false;
+                });
+                AdMob.addListener(InterstitialAdPluginEvents.Dismissed, () => {
+                  this.interstitialReady = false;
+                  this.preloadInterstitial();
+                });
+                AdMob.addListener(InterstitialAdPluginEvents.FailedToLoad, () => {
+                  this.interstitialReady = false;
+                  this.loadingInterstitial = false;
+                  setTimeout(() => this.preloadInterstitial(), 5000);
+                });
+
+                AdMob.addListener(RewardAdPluginEvents.Loaded, () => {
+                  this.rewardedReady = true;
+                  this.loadingRewarded = false;
+                });
+                AdMob.addListener(RewardAdPluginEvents.Dismissed, () => {
+                  this.rewardedReady = false;
+                  this.preloadRewarded();
+                });
+                AdMob.addListener(RewardAdPluginEvents.FailedToLoad, () => {
+                  this.rewardedReady = false;
+                  this.loadingRewarded = false;
+                  setTimeout(() => this.preloadRewarded(), 5000);
+                });
+
+                this.preloadInterstitial();
+                this.preloadRewarded();
               } catch (e) {
                 console.warn('AdMob init error:', e);
+              }
+            }
+
+            async preloadInterstitial() {
+              if (!Capacitor.isNativePlatform() || this.loadingInterstitial || this.interstitialReady) return;
+              this.loadingInterstitial = true;
+              try {
+                const options: AdOptions = {
+                  adId: INTERSTITIAL_ID,
+                  isTesting: false,
+                };
+                await AdMob.prepareInterstitial(options);
+                this.interstitialReady = true;
+              } catch (e) {
+                this.interstitialReady = false;
+              } finally {
+                this.loadingInterstitial = false;
+              }
+            }
+
+            async preloadRewarded() {
+              if (!Capacitor.isNativePlatform() || this.loadingRewarded || this.rewardedReady) return;
+              this.loadingRewarded = true;
+              try {
+                const options: RewardAdOptions = {
+                  adId: REWARDED_ID,
+                  isTesting: false,
+                };
+                await AdMob.prepareRewardVideoAd(options);
+                this.rewardedReady = true;
+              } catch (e) {
+                this.rewardedReady = false;
+              } finally {
+                this.loadingRewarded = false;
               }
             }
 
@@ -126,14 +198,19 @@ jobs:
                 return;
               }
               try {
-                const options: AdOptions = {
-                  adId: INTERSTITIAL_ID,
-                  isTesting: false,
-                };
-                await AdMob.prepareInterstitial(options);
+                if (!this.interstitialReady) {
+                  await AdMob.prepareInterstitial({
+                    adId: INTERSTITIAL_ID,
+                    isTesting: false,
+                  });
+                }
                 await AdMob.showInterstitial();
+                this.interstitialReady = false;
+                this.preloadInterstitial();
               } catch (e) {
-                console.warn('Interstitial error:', e);
+                console.warn('Interstitial show failed:', e);
+                this.interstitialReady = false;
+                this.preloadInterstitial();
               }
             }
 
@@ -149,20 +226,25 @@ jobs:
                 return true;
               }
               try {
-                const options: RewardAdOptions = {
-                  adId: REWARDED_ID,
-                  isTesting: false,
-                };
-                await AdMob.prepareRewardVideoAd(options);
+                if (!this.rewardedReady) {
+                  await AdMob.prepareRewardVideoAd({
+                    adId: REWARDED_ID,
+                    isTesting: false,
+                  });
+                }
                 const rewardItem = await AdMob.showRewardVideoAd();
+                this.rewardedReady = false;
+                this.preloadRewarded();
                 if (rewardItem && onReward) {
                   onReward();
                 }
                 return true;
               } catch (e) {
-                console.warn('Rewarded error:', e);
+                console.warn('Rewarded show failed:', e);
+                this.rewardedReady = false;
+                this.preloadRewarded();
                 if (onReward) onReward();
-                return false;
+                return true;
               }
             }
 
@@ -209,8 +291,10 @@ jobs:
           npm install --legacy-peer-deps
           npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor-community/admob @capacitor/assets --legacy-peer-deps
 
-      - name: Build web app
-        run: npm run build
+      - name: Build web app & Set Dark Background to Prevent White Flash
+        run: |
+          npm run build
+          sed -i 's|<head>|<head><style>html,body,#root{background-color:#050816 !important;margin:0;padding:0;}</style>|' dist/index.html
 
       - name: Configure Capacitor & Add Android
         run: |
@@ -221,6 +305,7 @@ jobs:
             "appName": "Vexora 3D: Neon Arrow Escape",
             "webDir": "dist",
             "bundledWebRuntime": false,
+            "backgroundColor": "#050816",
             "server": {
               "androidScheme": "https"
             }
@@ -233,19 +318,22 @@ jobs:
             cp 1797217478630_8ca8484e.png assets/icon-only.png
             cp 1797217478630_8ca8484e.png assets/icon-foreground.png
             cp 1797217478630_8ca8484e.png assets/icon-background.png
-            npx capacitor-assets generate --android --iconBackgroundColor '#000000' || true
+            npx capacitor-assets generate --android --iconBackgroundColor '#050816' || true
           fi
           npx cap copy android
           npx cap sync android
 
-      - name: Add Maven Mirror & Auto Increment Version Code
+      - name: Fix Android Window Background, Maven Mirror & Version Code
         run: |
           BUILD_GRADLE="android/app/build.gradle"
-          NEW_CODE=$((80 + ${{ github.run_number }}))
+          NEW_CODE=$((90 + ${{ github.run_number }}))
           NEW_NAME="1.0.${{ github.run_number }}"
           sed -i "s/versionCode 1/versionCode ${NEW_CODE}/" $BUILD_GRADLE
           sed -i "s/versionName \"1.0\"/versionName \"${NEW_NAME}\"/" $BUILD_GRADLE
           sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n        mavenCentral()|g' android/build.gradle
+          if [ -f "android/app/src/main/res/values/styles.xml" ]; then
+            sed -i 's|</style>|    <item name="android:windowBackground">#050816</item>\n    </style>|g' android/app/src/main/res/values/styles.xml
+          fi
 
       - name: Safely Inject AdMob App ID & Internet Permission
         run: |
